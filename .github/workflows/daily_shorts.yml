@@ -1,0 +1,35 @@
+name: Daily YouTube Shorts (US Peak Times)
+
+on:
+  schedule:
+    # 9:00 AM, 12:00 PM, 4:00 PM, 8:00 PM US Eastern (EST) in UTC
+    - cron: "0 14,17,21,1 * * *"
+  workflow_dispatch:
+
+jobs:
+  generate-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore YouTube OAuth credentials
+        env:
+          CLIENT_SECRETS_JSON: ${{ secrets.CLIENT_SECRETS_JSON }}
+          TOKEN_JSON: ${{ secrets.TOKEN_JSON }}
+        run: |
+          printf '%s' "$CLIENT_SECRETS_JSON" > client_secrets.json
+          printf '%s' "$TOKEN_JSON" > token.json
+
+      - name: Run daily Shorts pipeline
+        run: python daily_pipeline.py
