@@ -1,6 +1,5 @@
 """Render a short original kids cartoon from a story JSON file."""
 
-import asyncio
 import json
 import os
 import re
@@ -10,15 +9,15 @@ import sys
 import textwrap
 from pathlib import Path
 
-import edge_tts
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
 
 WIDTH, HEIGHT = 1080, 1920
 FPS = 30
-VOICE = "en-US-AndrewNeural"
+VOICE = "en_US-joe-medium"
 ROOT = Path(__file__).parent
+PIPER_DATA_DIR = ROOT / "RAW video" / "piper_models"
 
 
 def load_font(size: int) -> ImageFont.FreeTypeFont:
@@ -45,16 +44,32 @@ def draw_caption(draw: ImageDraw.ImageDraw, text: str):
         y += 70
 
 
-async def generate_audio(text: str, audio_path: Path):
-    for attempt in range(3):
-        try:
-            await edge_tts.Communicate(text, VOICE, rate="+5%").save(str(audio_path))
-            return
-        except Exception as error:
-            if attempt == 2:
-                raise
-            print(f"TTS attempt {attempt + 1} failed ({error}); retrying.")
-            await asyncio.sleep(2.0 * (attempt + 1))
+def generate_audio(text: str, audio_path: Path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "piper_tts",
+            "--data-dir",
+            str(PIPER_DATA_DIR),
+            "-m",
+            VOICE,
+            "-f",
+            str(audio_path),
+            "--",
+            text,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            f"Piper failed to synthesize {audio_path.name}.\n"
+            f"stdout:\n{result.stdout[-2000:]}\n"
+            f"stderr:\n{result.stderr[-2000:]}"
+        )
 
 
 def probe_audio_duration(ffmpeg: str, audio_path: Path) -> float:
@@ -112,7 +127,7 @@ def render_blender_scenes(content_path: Path, raw_dir: Path):
         )
 
 
-async def build_video(content_path: Path):
+def build_video(content_path: Path):
     content = json.loads(content_path.read_text(encoding="utf-8"))
     validate_content(content)
 
@@ -126,12 +141,12 @@ async def build_video(content_path: Path):
     audio_files = []
     scene_durations = []
     for index, scene in enumerate(content["scenes"]):
-        audio_path = raw_dir / f"{story_id}_voice_{index}.mp3"
-        await generate_audio(scene["narration"], audio_path)
+        audio_path = raw_dir / f"{story_id}_voice_{index}.wav"
+        generate_audio(scene["narration"], audio_path)
         audio_files.append(audio_path)
         scene_durations.append(probe_audio_duration(ffmpeg, audio_path) + 0.35)
 
-    full_audio = raw_dir / f"{story_id}_voiceover.mp3"
+    full_audio = raw_dir / f"{story_id}_voiceover.wav"
     concat_list = raw_dir / f"{story_id}_audio_list.txt"
     concat_list.write_text(
         "\n".join(f"file '{path.resolve().as_posix()}'" for path in audio_files),
@@ -246,4 +261,4 @@ async def build_video(content_path: Path):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Usage: python video_engine.py CONTENT_JSON")
-    asyncio.run(build_video(Path(sys.argv[1])))
+    build_video(Path(sys.argv[1]))

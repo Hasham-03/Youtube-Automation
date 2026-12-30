@@ -32,6 +32,11 @@ jobs:
       - name: Test content selection
         run: python -m unittest discover -s tests -v
 
+      - name: Download licensed Piper voice
+        run: |
+          mkdir -p "RAW video/piper_models"
+          python -m piper_tts.download_voices en_US-joe-medium --data-dir "RAW video/piper_models"
+
       - name: Restore YouTube OAuth credentials
         env:
           CLIENT_SECRETS_JSON: ${{ secrets.CLIENT_SECRETS_JSON }}
