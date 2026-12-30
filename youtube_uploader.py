@@ -5,6 +5,7 @@ Requires:
   and a `client_secrets.json` file from Google Cloud Console (OAuth 2.0 Desktop App).
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -47,6 +48,8 @@ def upload_video(
     description: str,
     tags: list[str],
     privacy_status: str = "public",
+    made_for_kids: bool = False,
+    category_id: str = "28",
 ):
     youtube = get_authenticated_service()
     body = {
@@ -54,11 +57,11 @@ def upload_video(
             "title": title,
             "description": description,
             "tags": tags,
-            "categoryId": "28",  # Science & Technology
+            "categoryId": category_id,
         },
         "status": {
             "privacyStatus": privacy_status,
-            "selfDeclaredMadeForKids": False,
+            "selfDeclaredMadeForKids": made_for_kids,
         },
     }
     media = MediaFileUpload(file_path, chunksize=-1, resumable=True, mimetype="video/mp4")
@@ -79,32 +82,23 @@ if __name__ == "__main__":
     if not os.path.exists(video_file):
         raise FileNotFoundError(f"Video not found: {video_file}")
 
+    meta_path = Path("Export/latest_meta.json")
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        title = meta["title"]
+        description = meta["description"]
+        tags = meta["tags"]
+    else:
+        title = "The First King in History Who Built an Empire #Shorts"
+        description = "#History #AncientHistory #Shorts"
+        tags = ["History", "Ancient History", "Shorts"]
+
     upload_video(
         file_path=video_file,
-        title="The Global AI War: USA vs China (OpenAI, Claude, Kimi) #Shorts",
-        description=(
-            "The biggest war on Earth right now isn't fought with tanks—it's fought with AI.\n\n"
-            "🇺🇸 Team USA: OpenAI & Claude\n"
-            "🇨🇳 Team China: Kimi & DeepSeek\n\n"
-            "Who wins the trillion-dollar AI race? Drop your pick in the comments!\n\n"
-            "#AI #AIWar #OpenAI #Claude #Kimi #DeepSeek #TechNews #ArtificialIntelligence #FutureTech #Shorts"
-        ),
-        tags=[
-            "AI",
-            "Artificial Intelligence",
-            "AI War",
-            "OpenAI",
-            "ChatGPT",
-            "Claude AI",
-            "Kimi AI",
-            "DeepSeek",
-            "USA vs China",
-            "AI Race 2026",
-            "Tech News",
-            "Future Tech",
-            "Machine Learning",
-            "Tech Shorts",
-            "Shorts",
-        ],
+        title=title,
+        description=description,
+        tags=tags,
         privacy_status="public",
+        made_for_kids=True,
+        category_id="1",
     )
