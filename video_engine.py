@@ -1,6 +1,6 @@
 """30-Second Vertical Cinematic Historical Warfare Documentary Engine.
 
-Generates 6 UE5-style 9:16 scenes via Gemini API (GEMINI_API_KEY in .env),
+Generates 6 UE5-style 9:16 scenes via Gemini API (GEMINI_API_KEY environment variable),
 animates them with smooth Ken Burns camera motion + 3D tactical map overlays,
 adds gold-highlighted synchronized subtitles + Edge TTS narration, and
 encodes 1080x1920 @ 30 FPS MP4 via FFmpeg.
@@ -217,7 +217,10 @@ def draw_subtitles(draw: ImageDraw.ImageDraw, text: str):
 async def build_video():
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise RuntimeError("GEMINI_API_KEY not found in .env")
+        raise RuntimeError(
+            "GEMINI_API_KEY is not set. Add it to the environment or configure "
+            "the GEMINI_API_KEY GitHub Actions repository secret."
+        )
 
     client = genai.Client(api_key=api_key)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
