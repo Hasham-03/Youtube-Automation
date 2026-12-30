@@ -32,6 +32,4 @@ jobs:
           printf '%s' "$TOKEN_JSON" > token.json
 
       - name: Run daily Shorts pipeline
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python daily_pipeline.py

@@ -1,28 +1,22 @@
 """30-Second Vertical Cinematic Historical Warfare Documentary Engine.
 
-Generates 6 UE5-style 9:16 scenes via Gemini API (GEMINI_API_KEY environment variable),
-animates them with smooth Ken Burns camera motion + 3D tactical map overlays,
+Draws six 9:16 battlefield scenes locally, animates them with smooth Ken Burns
+camera motion and tactical map overlays,
 adds gold-highlighted synchronized subtitles + Edge TTS narration, and
 encodes 1080x1920 @ 30 FPS MP4 via FFmpeg.
 """
 
 import asyncio
-import io
 import json
-import math
 import os
+import random
 import subprocess
 import textwrap
 from pathlib import Path
 
 import edge_tts
 import imageio_ffmpeg
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 from PIL import Image, ImageDraw, ImageFont
-
-load_dotenv()
 
 WIDTH, HEIGHT = 1080, 1920
 FPS = 30
@@ -38,11 +32,6 @@ UHUD_SCENES = [
         "duration": 3.0,
         "text": "One mistake changed everything.",
         "overlay": "ONE MISTAKE CHANGED EVERYTHING.",
-        "prompt": (
-            "Unreal Engine 5 cinematic 9:16 vertical shot, extreme close-up of galloping seventh-century "
-            "Arabian horses kicking up volumetric desert sand, revealing a nearly abandoned rocky hill in the background, "
-            "physically realistic lighting, ray-traced shadows, no text, no modern objects"
-        ),
         "zoom": (1.0, 1.12),
         "tactical": False,
     },
@@ -50,11 +39,6 @@ UHUD_SCENES = [
         "duration": 5.0,
         "text": "At Mount Uhud, the Muslim army advanced while archers guarded a vulnerable rocky pass.",
         "overlay": "",
-        "prompt": (
-            "Unreal Engine 5 3D aerial cinematic reconstruction of Mount Uhud in seventh-century Arabia, "
-            "Muslim army in authentic chainmail, leather armour, turbans, round shields and spears advancing, "
-            "archers stationed on a small rocky hill guarding the flank, volumetric dust, no text"
-        ),
         "zoom": (1.08, 1.0),
         "tactical": False,
     },
@@ -62,11 +46,6 @@ UHUD_SCENES = [
         "duration": 5.0,
         "text": "Believing the battle was already won, most archers abandoned their assigned positions.",
         "overlay": "",
-        "prompt": (
-            "Unreal Engine 5 cinematic shot of seventh-century Arabian archers descending from a rocky desert hill, "
-            "leaving the pass nearly empty, authentic leather armour, bows, spears, golden afternoon dust, "
-            "physically realistic lighting, no text"
-        ),
         "zoom": (1.0, 1.10),
         "tactical": False,
     },
@@ -74,11 +53,6 @@ UHUD_SCENES = [
         "duration": 6.0,
         "text": "Khalid ibn al-Walid spotted the exposed route and swept his cavalry around the hill.",
         "overlay": "",
-        "prompt": (
-            "Unreal Engine 5 cinematic shot from behind a seventh-century Arabian commander in steel helmet "
-            "and earth-toned cloak on a dark brown horse, observing an exposed rocky mountain pass below, "
-            "cavalry waiting in desert dust, no face visible, no text"
-        ),
         "zoom": (1.05, 1.15),
         "tactical": True,
     },
@@ -86,11 +60,6 @@ UHUD_SCENES = [
         "duration": 7.0,
         "text": "Cavalry charged into the exposed rear as Quraysh forces renewed their attack from the front.",
         "overlay": "",
-        "prompt": (
-            "Unreal Engine 5 cinematic low-angle shot of seventh-century Arabian cavalry charging through "
-            "volumetric desert dust clouds, authentic chainmail, steel helmets, round shields and spears, "
-            "dramatic ray-traced sunlight, no graphic gore, no text"
-        ),
         "zoom": (1.0, 1.14),
         "tactical": False,
     },
@@ -98,11 +67,6 @@ UHUD_SCENES = [
         "duration": 4.0,
         "text": "The rear attack turned victory into chaos.",
         "overlay": "THE REAR ATTACK.",
-        "prompt": (
-            "Unreal Engine 5 cinematic overhead aerial view of Mount Uhud desert battlefield at dusk, "
-            "highlighting a rocky hill and sweeping cavalry dust trails across the valley, "
-            "dramatic shadows, no text"
-        ),
         "zoom": (1.12, 1.0),
         "tactical": True,
     },
@@ -142,30 +106,109 @@ def load_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def generate_scene_image(client: genai.Client, idx: int, prompt: str, out_dir: Path) -> Image.Image:
+def generate_scene_image(idx: int, out_dir: Path) -> Image.Image:
     img_path = out_dir / f"uhud_scene_{idx}.png"
-    try:
-        res = client.models.generate_content(
-            model="gemini-2.5-flash-image",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_modalities=["IMAGE"],
-            ),
+    rng = random.Random(idx)
+    img = Image.new("RGB", (WIDTH, HEIGHT))
+    draw = ImageDraw.Draw(img)
+    horizon = 1080
+    sky_top = (24, 31, 43)
+    sunset = (191, 111, 53)
+    ground = (80, 46, 34)
+
+    for y in range(HEIGHT):
+        if y < horizon:
+            start, end = sky_top, sunset
+            progress = y / horizon
+        else:
+            start, end = sunset, ground
+            progress = (y - horizon) / (HEIGHT - horizon)
+        color = tuple(
+            round(first + (last - first) * progress)
+            for first, last in zip(start, end)
         )
-        for part in res.candidates[0].content.parts:
-            if part.inline_data is not None:
-                img = Image.open(io.BytesIO(part.inline_data.data)).convert("RGB")
-                img = img.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
-                img.save(img_path)
-                return img
-        raise RuntimeError("No image returned in response")
-    except Exception as e:
-        print(f"Image gen fallback for scene {idx} ({e})")
-        if img_path.exists():
-            return Image.open(img_path).convert("RGB")
-        img = Image.new("RGB", (WIDTH, HEIGHT), (28, 20, 14))
-        img.save(img_path)
-        return img
+        draw.line((0, y, WIDTH, y), fill=color)
+
+    sun_x = 230 + (idx * 137) % 620
+    sun_y = 500 + (idx % 3) * 80
+    draw.ellipse(
+        (sun_x - 150, sun_y - 150, sun_x + 150, sun_y + 150),
+        fill=(239, 177, 101),
+    )
+
+    for base_y, rise, color in (
+        (1210, 260, (82, 72, 67)),
+        (1320, 190, (58, 55, 51)),
+    ):
+        ridge = [(0, base_y)]
+        for x in range(0, WIDTH + 100, 100):
+            ridge.append((x, base_y - rng.randint(rise // 3, rise)))
+        ridge.extend(((WIDTH, HEIGHT), (0, HEIGHT)))
+        draw.polygon(ridge, fill=color)
+
+    draw.polygon(
+        [(0, 1510), (200, 1390), (470, 1470), (760, 1360),
+         (WIDTH, 1460), (WIDTH, HEIGHT), (0, HEIGHT)],
+        fill=(104, 62, 39),
+    )
+
+    for _ in range(55):
+        x = rng.randrange(WIDTH)
+        y = rng.randrange(850, 1570)
+        radius = rng.randrange(2, 7)
+        shade = rng.randrange(135, 205)
+        draw.ellipse(
+            (x - radius, y - radius, x + radius, y + radius),
+            fill=(shade, int(shade * 0.68), int(shade * 0.4)),
+        )
+
+    silhouette = (25, 28, 30)
+    for soldier in range(9):
+        x = 70 + soldier * 118 + rng.randrange(-24, 25)
+        y = 1320 + rng.randrange(-45, 70)
+        draw.ellipse((x - 11, y - 48, x + 11, y - 26), fill=silhouette)
+        draw.line((x, y - 25, x, y + 28), fill=silhouette, width=12)
+        draw.line((x, y + 25, x - 14, y + 52), fill=silhouette, width=8)
+        draw.line((x, y + 25, x + 14, y + 52), fill=silhouette, width=8)
+        draw.line((x + 17, y - 42, x + 25, y + 35), fill=silhouette, width=4)
+        draw.ellipse((x - 28, y - 8, x - 4, y + 24), outline=silhouette, width=6)
+
+    if idx in (0, 3, 4):
+        for x, scale in ((170, 1.0), (500, 1.25), (850, 0.9)):
+            y = 1650 + rng.randrange(-50, 45)
+            body_w, body_h = int(150 * scale), int(65 * scale)
+            draw.ellipse(
+                (x, y, x + body_w, y + body_h),
+                fill=silhouette,
+            )
+            draw.polygon(
+                [(x + body_w - 25, y + 12), (x + body_w + 12, y - 35),
+                 (x + body_w + 42, y - 27), (x + body_w + 20, y + 22)],
+                fill=silhouette,
+            )
+            draw.ellipse(
+                (x + body_w + 22, y - 42, x + body_w + 53, y - 12),
+                fill=silhouette,
+            )
+            for leg_x in (x + 28, x + body_w - 18):
+                draw.line(
+                    (leg_x, y + body_h - 5, leg_x - 8, y + body_h + 55),
+                    fill=silhouette,
+                    width=10,
+                )
+            rider_x = x + int(body_w * 0.48)
+            draw.ellipse(
+                (rider_x - 17, y - 72, rider_x + 17, y - 38),
+                fill=silhouette,
+            )
+            draw.line(
+                (rider_x, y - 38, rider_x, y + 3),
+                fill=silhouette,
+                width=17,
+            )
+
+    img.save(img_path)
+    return img
 
 
 async def generate_scene_audio(idx: int, text: str, out_dir: Path) -> Path:
@@ -215,14 +258,6 @@ def draw_subtitles(draw: ImageDraw.ImageDraw, text: str):
 
 
 async def build_video():
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "GEMINI_API_KEY is not set. Add it to the environment or configure "
-            "the GEMINI_API_KEY GitHub Actions repository secret."
-        )
-
-    client = genai.Client(api_key=api_key)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     raw_dir = Path("RAW video")
     export_dir = Path("Export")
@@ -232,7 +267,7 @@ async def build_video():
     (export_dir / "latest_meta.json").write_text(json.dumps(META), encoding="utf-8")
 
     # Generate images & audio
-    scene_imgs = [generate_scene_image(client, i, s["prompt"], raw_dir) for i, s in enumerate(UHUD_SCENES)]
+    scene_imgs = [generate_scene_image(i, raw_dir) for i in range(len(UHUD_SCENES))]
     audio_files = [await generate_scene_audio(i, s["text"], raw_dir) for i, s in enumerate(UHUD_SCENES)]
 
     concat_list = raw_dir / "uhud_audio_list.txt"
