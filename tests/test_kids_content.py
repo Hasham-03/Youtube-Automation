@@ -15,6 +15,7 @@ class KidsContentTests(unittest.TestCase):
         self.assertEqual(len({story["id"] for story in stories}), 4)
         self.assertTrue(all(len(story["scenes"]) == 3 for story in stories))
         self.assertEqual(len(STORY_BANK), 28)
+        self.assertTrue(all(len(", ".join(story["tags"])) <= 500 for story in stories))
 
     def test_trend_score_prioritizes_matching_topics(self):
         date_seed = date.fromordinal(7)

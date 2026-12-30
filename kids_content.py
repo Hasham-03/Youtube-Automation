@@ -33,6 +33,18 @@ TOPIC_TERMS = {
     "weather": ("weather", "cloud", "rain", "snow", "storm"),
 }
 
+TOPIC_TAGS = {
+    "animals": ("animals for kids", "animal story", "cute animal cartoon"),
+    "dinosaurs": ("dinosaurs for kids", "dinosaur cartoon", "dino story"),
+    "food": ("food for kids", "fruit story", "healthy snack"),
+    "kindness": ("kindness for kids", "friendship story", "sharing for kids"),
+    "learning": ("preschool learning", "shapes and numbers", "learning for kids"),
+    "nature": ("nature for kids", "garden story", "plants for kids"),
+    "science": ("science for kids", "simple science", "robot cartoon"),
+    "space": ("space for kids", "moon and stars", "rocket cartoon"),
+    "weather": ("weather for kids", "rainbow story", "cloud cartoon"),
+}
+
 
 def _story(
     story_id: str,
@@ -49,7 +61,14 @@ def _story(
             f"An original, gentle 3D cartoon for young children about {topic_tag.lower()}. "
             "#Kids #Cartoon #Shorts"
         ),
-        "tags": ["Kids", "Cartoon", topic_tag, "3D Animation", "Shorts"],
+        "tags": [
+            "kids cartoon",
+            "3D animation for kids",
+            "children's story",
+            "preschool cartoon",
+            *TOPIC_TAGS[topic],
+            "YouTube Shorts",
+        ],
         "scenes": [
             {"narration": narration, "caption": caption}
             for narration, caption in scenes
