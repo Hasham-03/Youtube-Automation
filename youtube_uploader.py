@@ -7,8 +7,10 @@ Requires:
 
 import json
 import os
+import sys
 from pathlib import Path
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -18,7 +20,7 @@ from googleapiclient.http import MediaFileUpload
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
-def get_authenticated_service():
+def authorize(renew=False):
     creds = None
     token_path = Path("token.json")
     secrets_path = Path("client_secrets.json")
@@ -29,16 +31,28 @@ def get_authenticated_service():
             "from Google Cloud Console (YouTube Data API v3) and place it in this folder."
         )
 
-    if token_path.exists():
+    if token_path.exists() and not renew:
         creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+            try:
+                creds.refresh(Request())
+            except RefreshError as exc:
+                if "invalid_grant" not in str(exc):
+                    raise
+                raise SystemExit("YouTube access expired or revoked. Run python youtube_uploader.py --renew locally and replace the TOKEN_JSON Actions secret.") from None
         else:
+            if os.getenv("GITHUB_ACTIONS"):
+                raise SystemExit("Missing usable TOKEN_JSON. Run python youtube_uploader.py --renew locally.")
             flow = InstalledAppFlow.from_client_secrets_file(str(secrets_path), SCOPES)
-            creds = flow.run_local_server(port=0)
+            creds = flow.run_local_server(port=0, prompt="consent", access_type="offline")
         token_path.write_text(creds.to_json(), encoding="utf-8")
 
+    return creds
+
+
+def get_authenticated_service():
+    creds = authorize()
     return build("youtube", "v3", credentials=creds)
 
 
@@ -78,6 +92,12 @@ def upload_video(
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        if sys.argv[1:] not in (["--renew"], ["--check"]):
+            raise SystemExit("Use --renew or --check")
+        authorize(renew=sys.argv[1] == "--renew")
+        print("Authorized. No video uploaded.")
+        sys.exit(0)
     video_file = "Export/AI_War_30s_Short.mp4"
     if not os.path.exists(video_file):
         raise FileNotFoundError(f"Video not found: {video_file}")

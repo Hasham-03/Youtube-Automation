@@ -35,7 +35,7 @@ def load_font(size: int) -> ImageFont.FreeTypeFont:
 def draw_caption(draw: ImageDraw.ImageDraw, text: str):
     font = load_font(58)
     lines = textwrap.wrap(text, width=25)
-    y = 1370 - max(0, len(lines) - 1) * 70
+    y = 1590 - max(0, len(lines) - 1) * 70
     for line in lines:
         bbox = draw.textbbox((0, 0), line, font=font)
         x = (WIDTH - (bbox[2] - bbox[0])) // 2
@@ -106,6 +106,7 @@ def render_blender_scenes(content_path: Path, raw_dir: Path):
             blender,
             "--background",
             "--factory-startup",
+            "--python-exit-code", "1",
             "--python",
             str(renderer),
             "--",
@@ -171,11 +172,6 @@ def build_video(content_path: Path):
     )
 
     render_blender_scenes(content_path.resolve(), raw_dir.resolve())
-    scene_images = [
-        Image.open(raw_dir / f"cartoon_scene_{index}.png").convert("RGB")
-        for index in range(len(content["scenes"]))
-    ]
-
     total_duration = sum(scene_durations)
     if total_duration > 30:
         scale = 30 / total_duration
@@ -184,6 +180,7 @@ def build_video(content_path: Path):
     video_path = export_dir / "AI_War_30s_Short.mp4"
     command = [
         ffmpeg,
+        "-loglevel", "error",
         "-y",
         "-f",
         "rawvideo",
@@ -221,15 +218,18 @@ def build_video(content_path: Path):
     if process.stdin is None:
         raise RuntimeError("FFmpeg did not open its raw-video input.")
 
-    for index, (scene, base_image, duration) in enumerate(
-        zip(content["scenes"], scene_images, scene_durations)
-    ):
-        base_image = base_image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    for index, (scene, duration) in enumerate(zip(content["scenes"], scene_durations)):
+        # Two seconds of 3D poses at 12 fps, played on a 30 fps timeline.
+        poses = []
+        for sample in range(24):
+            with Image.open(raw_dir / f"cartoon_scene_{index}_{sample}.png") as pose:
+                poses.append(pose.convert("RGB"))
         frame_count = max(1, round(duration * FPS))
         start_zoom, end_zoom = (1.0, 1.08) if index % 2 == 0 else (1.08, 1.0)
         for frame_index in range(frame_count):
             progress = frame_index / max(1, frame_count - 1)
             zoom = start_zoom + (end_zoom - start_zoom) * progress
+            base_image = poses[(frame_index * 12 // FPS) % len(poses)]
             scaled = base_image.resize(
                 (round(WIDTH * zoom), round(HEIGHT * zoom)),
                 Image.Resampling.BILINEAR,

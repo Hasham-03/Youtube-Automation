@@ -204,9 +204,9 @@ def build_scene(topic, scene_index):
     bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
     bpy.context.object.name = "Pastel stage"
     bpy.context.object.data.materials.append(floor_mat)
-    add_character(-0.75 + scene_index * 0.45, body_mat, accent_mat, scene_index)
-    add_friend(1.75 - scene_index * 0.18, material("Dot coral", (0.98, 0.53, 0.39, 1)), accent_mat)
-    add_topic_prop(topic, 2.8 - scene_index * 0.12, scene_index, prop_mat, accent_mat)
+    add_character(-0.72, body_mat, accent_mat, scene_index)
+    add_friend(1.02, material("Dot coral", (0.98, 0.53, 0.39, 1)), accent_mat)
+    add_topic_prop(topic, 0.62, scene_index, prop_mat, accent_mat)
 
     for location, energy, size in (
         ((-4, -5, 8), 900, 6),
@@ -223,8 +223,8 @@ def build_scene(topic, scene_index):
     bpy.ops.object.camera_add(location=(0, -11, 5.2))
     camera = bpy.context.object
     camera.data.type = "ORTHO"
-    camera.data.ortho_scale = 7.2
-    direction = Vector((0.3, 0, 2.05)) - camera.location
+    camera.data.ortho_scale = 8.0
+    direction = Vector((0, 0, 2.75)) - camera.location
     camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
     bpy.context.scene.camera = camera
 
@@ -240,6 +240,46 @@ def build_scene(topic, scene_index):
     scene.render.film_transparent = False
     scene.view_settings.view_transform = "Standard"
     scene.render.image_settings.color_mode = "RGB"
+
+
+def animate(index, topic):
+    """Pose the original meshes from rest each sample to avoid drift."""
+    from math import sin, cos, tau
+    from mathutils import Matrix
+
+    rest = [(obj, obj.matrix_world.copy()) for obj in bpy.context.scene.objects
+            if obj.type == "MESH" and obj.name != "Pastel stage"]
+    T = Matrix.Translation
+
+    def pivot(x, z, angle):
+        return T((x, 0, z)) @ Matrix.Rotation(angle, 4, 'Y') @ T((-x, 0, -z))
+
+    for sample in range(24):
+        t = tau * sample / 24
+        hop = max(0, sin(t)) ** 2
+        for obj, base in rest:
+            name = obj.name
+            if name.startswith("Pip"):
+                move = T((0.08*sin(t), 0, 0.32*hop))
+                if name.endswith("arm"):
+                    side = 1 if "right" in name else -1
+                    angle = -side * (0.55 + 0.48*sin(2*t + side)) if index != 2 else side*0.35*sin(2*t)
+                    move @= pivot(-0.72 + side*0.54, 2.05, angle)
+                elif name.startswith(("Pip eye", "Pip pupil")) and sample in (16, 17):
+                    move @= T((0, 0, 2.78)) @ Matrix.Diagonal((1, 1, 0.18, 1)) @ T((0, 0, -2.78))
+                elif name.startswith("Pip pupil"):
+                    move @= T((0.04*cos(t), 0, 0.025*sin(t)))
+            elif name.startswith("Dot"):
+                move = T((0.14*cos(t), 0, 0.46*max(0, -sin(t))**2))
+                if name.startswith("Dot wing"):
+                    move @= pivot(0.83, 1.17, 0.95*sin(3*t))
+            else:
+                wave = sin(t + 3*base.translation.x) if topic in ("food", "learning") else sin(t)
+                move = T((0.13*cos(t), 0, 2.06 + 0.22*wave)) @ pivot(0.62, 2.2, 0.28*sin(t))
+                if name.startswith("Raindrop"):
+                    move @= T((0, 0, -0.7*((sample/12 + base.translation.x) % 1)))
+            obj.matrix_world = move @ base
+        yield sample
 
 
 def parse_args():
@@ -258,10 +298,17 @@ def main():
 
     for index, _scene in enumerate(content["scenes"]):
         build_scene(content["topic"], index)
-        output_path = output_dir / f"cartoon_scene_{index}.png"
-        bpy.context.scene.render.filepath = str(output_path)
-        bpy.ops.render.render(write_still=True)
-        print(f"Rendered Blender scene: {output_path}")
+        bpy.context.view_layer.update()
+        for sample in animate(index, content["topic"]):
+            path = output_dir / f"cartoon_scene_{index}_{sample}.png"
+            bpy.context.scene.render.filepath = str(path)
+            try:
+                bpy.ops.render.render(write_still=True)
+            except RuntimeError as exc:
+                if "denois" not in str(exc).lower():
+                    raise
+                bpy.context.scene.cycles.use_denoising = False
+                bpy.ops.render.render(write_still=True)
 
 
 if __name__ == "__main__":
